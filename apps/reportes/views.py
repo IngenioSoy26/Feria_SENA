@@ -18,6 +18,7 @@ from .services.exportacion_excel import (
     reporte_instructores_consolidado,
     reporte_general_excel,
 )
+from .services.exportacion_pdf import reporte_general_pdf
 
 
 class ReportesIndexView(RoleRequiredMixin, LoginRequiredMixin, View):
@@ -87,6 +88,10 @@ class ReporteGeneralExcelView(_ReporteExcelBase):
     funcion = staticmethod(reporte_general_excel)
 
 
+class ReporteGeneralPdfView(_ReporteExcelBase):
+    funcion = staticmethod(reporte_general_pdf)
+
+
 class _ProximamenteView(RoleRequiredMixin, LoginRequiredMixin, View):
     roles_requeridos = ['ADMINISTRADOR', 'CONSULTA', 'GERENTE', 'REGISTRO']
     volver = 'dashboard:principal'
@@ -111,7 +116,7 @@ proyectos_excel_view = ProyectosExcelView.as_view()
 proyectos_detalle_excel_view = ProyectosDetalleExcelView.as_view()
 instructores_consolidado_excel_view = InstructoresConsolidadoExcelView.as_view()
 reporte_general_excel_view = ReporteGeneralExcelView.as_view()
-reporte_general_pdf_view = _ProximamenteView.as_view()
+reporte_general_pdf_view = ReporteGeneralPdfView.as_view()
 importacion_form_view = _ProximamenteView.as_view()
 
 
