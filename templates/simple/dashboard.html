@@ -120,7 +120,7 @@
         <div class="progress" style="height:8px;border-radius:999px;background:#e2e8f0;">
           <div class="progress-bar" style="background:linear-gradient(90deg,#fb923c,#ea580c);width:{{ pct_refrigerios }}%;height:100%;border-radius:999px;"></div>
         </div>
-        <div class="kpi-sub mt-2">Sobre <b>{{ asistentes }}</b> asistentes · Pendientes: <b style="color:#a16207;">{{ refrigerios_pendientes }}</b></div>
+        <div class="kpi-sub mt-2">Sobre <b>{{ asistentes_aprendices }}</b> aprendices · Pendientes: <b style="color:#a16207;">{{ refrigerios_pendientes }}</b></div>
         {% if refrigerios_por_tipo %}
           <div class="d-flex flex-wrap gap-2 mt-3">
             {% for nombre, cnt in refrigerios_por_tipo %}
@@ -148,7 +148,7 @@
         <div class="progress" style="height:8px;border-radius:999px;background:#e2e8f0;">
           <div class="progress-bar" style="background:linear-gradient(90deg,#a78bfa,#7c3aed);width:{{ pct_certificados }}%;height:100%;border-radius:999px;"></div>
         </div>
-        <div class="kpi-sub mt-2">Sobre <b>{{ asistentes }}</b> asistentes · Pendientes: <b style="color:#6d28d9;">{{ certificados_pendientes }}</b></div>
+        <div class="kpi-sub mt-2">Sobre <b>{{ total_proyectos }}</b> proyectos · Pendientes: <b style="color:#6d28d9;">{{ certificados_pendientes }}</b></div>
       </div>
     </div>
   </div>

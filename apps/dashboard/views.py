@@ -17,7 +17,7 @@ from apps.instructores.models import Instructor
 from apps.personas.models import Persona
 from apps.asistencia.models import AsistenciaEvento
 from apps.refrigerios.models import EntregaServicio
-from apps.certificados.models import Certificado
+from apps.certificados.models import CertificadoProyecto
 from apps.usuarios.models import Usuario
 
 
@@ -150,33 +150,39 @@ def _calcular_kpis(f):
     if total_personas > 0:
         porc_asistencia = round((asistentes / total_personas) * 100, 1)
 
+    # Refrigerios: solo para aprendices.
+    aprendices_ids = list(
+        personas.filter(perfil_aprendiz__isnull=False).values_list('id', flat=True)
+    )
+
     refrigerios_entregados = 0
-    if evento and personas_ids:
+    if evento and aprendices_ids:
         refrigerios_entregados = EntregaServicio.objects.filter(
-            evento=evento, persona_id__in=personas_ids
+            evento=evento, persona_id__in=aprendices_ids
         ).count()
 
     num_servicios = 0
     if evento:
         num_servicios = evento.tipos_servicio.filter(activo=True).count()
-    total_refrigerios_posibles = total_personas * max(num_servicios, 1) if num_servicios > 0 else refrigerios_entregados
-    refrigerios_pendientes = max(total_refrigerios_posibles - refrigerios_entregados, 0)
+    base_refrigerios = len(aprendices_ids) * max(num_servicios, 1) if num_servicios > 0 else refrigerios_entregados
+    refrigerios_pendientes = max(base_refrigerios - refrigerios_entregados, 0)
 
     porc_refrigerios = 0.0
-    if total_refrigerios_posibles > 0:
-        porc_refrigerios = round((refrigerios_entregados / total_refrigerios_posibles) * 100, 1)
+    if base_refrigerios > 0:
+        porc_refrigerios = round((refrigerios_entregados / base_refrigerios) * 100, 1)
 
+    # Certificados: por proyecto (1 por cada proyecto del evento).
     certificados_entregados = 0
-    if evento and personas_ids:
-        certificados_entregados = Certificado.objects.filter(
-            evento=evento, persona_id__in=personas_ids
+    if evento:
+        certificados_entregados = CertificadoProyecto.objects.filter(
+            evento=evento, estado='ENTREGADO'
         ).count()
 
-    certificados_pendientes = max(total_personas - certificados_entregados, 0)
+    certificados_pendientes = max(total_proyectos - certificados_entregados, 0)
 
     porc_certificados = 0.0
-    if total_personas > 0:
-        porc_certificados = round((certificados_entregados / total_personas) * 100, 1)
+    if total_proyectos > 0:
+        porc_certificados = round((certificados_entregados / total_proyectos) * 100, 1)
 
     limite = timezone.now() - timedelta(minutes=15)
     operadores_conectados = Usuario.objects.filter(
@@ -412,17 +418,21 @@ def _calcular_grafico(tipo, f):
         labels = []
         entregados = []
         pendientes = []
+        # Refrigerios solo para aprendices.
+        aprendices_ids_graf = list(
+            personas.filter(perfil_aprendiz__isnull=False).values_list('id', flat=True)
+        )
         if evento:
             tipos = evento.tipos_servicio.all().order_by('orden', 'nombre')
             for ts in tipos:
                 labels.append(ts.nombre)
                 ent = 0
-                if personas_ids:
+                if aprendices_ids_graf:
                     ent = EntregaServicio.objects.filter(
-                        evento=evento, tipo_servicio=ts, persona_id__in=personas_ids
+                        evento=evento, tipo_servicio=ts, persona_id__in=aprendices_ids_graf
                     ).count()
                 entregados.append(ent)
-                pendientes.append(max(len(personas_ids) - ent, 0))
+                pendientes.append(max(len(aprendices_ids_graf) - ent, 0))
         return {
             'labels': labels,
             'datasets': _datasets_grouped(labels, [('Entregados', entregados), ('Pendientes', pendientes)]),
@@ -433,7 +443,7 @@ def _calcular_grafico(tipo, f):
         data = []
         if evento:
             qs = (
-                Certificado.objects.filter(evento=evento)
+                CertificadoProyecto.objects.filter(evento=evento, estado='ENTREGADO')
                 .annotate(dia=TruncDate('fecha_hora_entrega', output_field=DateField()))
                 .values('dia')
                 .annotate(total=Count('id'))

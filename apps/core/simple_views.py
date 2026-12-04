@@ -2557,18 +2557,22 @@ class DashboardSimpleView(LoginRequiredMixin, View):
         lista_ausentes_organizadores = _build_ausentes('ORGANIZADOR')
         pct_asistencia = (asistentes_total * 100 // total_personas_asistencia) if total_personas_asistencia else 0
 
+        # Los refrigerios son SOLO para aprendices (regla del evento).
         qs_refrigerios = EntregaServicio.objects.filter(evento=evento).select_related('persona', 'operador', 'tipo_servicio')
-        refrigerios_entregados = qs_refrigerios.count()
+        qs_refrigerios_apr = qs_refrigerios.filter(persona__tipo_persona='APRENDIZ')
+        refrigerios_entregados = qs_refrigerios_apr.count()
         refri_por_rol = dict(qs_refrigerios.values_list('persona__tipo_persona').annotate(c=Count('id')))
         refri_aprendices = refri_por_rol.get('APRENDIZ', 0)
-        refri_instructores = refri_por_rol.get('INSTRUCTOR', 0)
-        refri_invitados = refri_por_rol.get('INVITADO', 0)
-        refri_organizadores = refri_por_rol.get('ORGANIZADOR', 0)
-        refri_qr = qs_refrigerios.filter(medio='QR').count()
-        refri_manual = qs_refrigerios.filter(medio='MANUAL').count()
-        refrigerios_pendientes = max(asistentes_total - refrigerios_entregados, 0)
-        pct_refrigerios = (refrigerios_entregados * 100 // asistentes_total) if asistentes_total else 0
-        _por_tipo_qs = list(qs_refrigerios.values_list('tipo_servicio__nombre').annotate(c=Count('id')).order_by('tipo_servicio__orden', '-c'))
+        refri_instructores = 0
+        refri_invitados = 0
+        refri_organizadores = 0
+        refri_qr = qs_refrigerios_apr.filter(medio='QR').count()
+        refri_manual = qs_refrigerios_apr.filter(medio='MANUAL').count()
+        # Denominador: aprendices que asistieron (son los únicos elegibles para refrigerio).
+        base_refrigerios = asistentes_aprendices
+        refrigerios_pendientes = max(base_refrigerios - refrigerios_entregados, 0)
+        pct_refrigerios = (refrigerios_entregados * 100 // base_refrigerios) if base_refrigerios else 0
+        _por_tipo_qs = list(qs_refrigerios_apr.values_list('tipo_servicio__nombre').annotate(c=Count('id')).order_by('tipo_servicio__orden', '-c'))
         refrigerios_por_tipo = [(str(n or 'Sin definir'), int(c)) for n, c in _por_tipo_qs]
         _tipos_activos_qs = list(TipoServicio.objects.filter(evento=evento, activo=True).order_by('orden', 'nombre').values_list('nombre', flat=True))
         tipos_servicio_activos = [str(x) for x in _tipos_activos_qs if x]
@@ -2581,17 +2585,11 @@ class DashboardSimpleView(LoginRequiredMixin, View):
         cert_organizadores = 0
         cert_qr = qs_certificados.filter(medio='QR').count()
         cert_manual = qs_certificados.filter(medio='MANUAL').count()
-        # Certificados pendientes: proyectos donde al menos 1 aprendiz asistió pero aún no hay certificado
-        _ids_asistieron = set(AsistenciaEvento.objects.filter(evento=evento).values_list('persona_id', flat=True))
-        _proy_elegibles_ids = set(
-            Proyecto.objects.filter(evento=evento, aprendices__persona_id__in=_ids_asistieron)
-            .values_list('id', flat=True)
-        )
+        # Certificados por proyecto: 1 certificado por cada proyecto del evento.
         _proy_con_cert_ids = set(qs_certificados.values_list('proyecto_id', flat=True))
-        proyectos_elegibles = len(_proy_elegibles_ids)
         proyectos_con_certificado = len(_proy_con_cert_ids)
-        certificados_pendientes = proyectos_elegibles - proyectos_con_certificado
-        pct_certificados = (proyectos_con_certificado * 100 // proyectos_elegibles) if proyectos_elegibles else 0
+        certificados_pendientes = max(total_proyectos - proyectos_con_certificado, 0)
+        pct_certificados = (proyectos_con_certificado * 100 // total_proyectos) if total_proyectos else 0
 
         ahora = timezone.localtime(timezone.now()) if timezone.is_aware(timezone.now()) else timezone.now()
         fi = evento.fecha_inicio
