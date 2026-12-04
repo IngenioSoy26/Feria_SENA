@@ -168,7 +168,7 @@ def _construir_kpis(story, styles, evento):
     from apps.personas.models import Persona
     from apps.asistencia.models import AsistenciaEvento
     from apps.refrigerios.models import EntregaServicio
-    from apps.certificados.models import Certificado
+    from apps.certificados.models import CertificadoProyecto
     from apps.proyectos.models import Proyecto, Aprendiz
     from apps.instituciones.models import InstitucionEducativa
     from apps.programas.models import ProgramaTecnico
@@ -176,19 +176,21 @@ def _construir_kpis(story, styles, evento):
     story.append(_bloque_seccion('INDICADORES CLAVE DE DESEMPEÑO (KPIs)', styles))
     story.append(Spacer(1, 3 * mm))
 
-    total_personas = Persona.objects.count()
+    total_personas = Persona.objects.filter(activo=True).count()
     total_asistentes = (
         AsistenciaEvento.objects.filter(evento=evento).count()
         if evento else AsistenciaEvento.objects.count()
     )
     total_ausentes = max(total_personas - total_asistentes, 0)
+    # Refrigerios solo para aprendices.
     total_refrigerios = (
-        EntregaServicio.objects.filter(evento=evento).count()
-        if evento else EntregaServicio.objects.count()
+        EntregaServicio.objects.filter(evento=evento, persona__tipo_persona='APRENDIZ').count()
+        if evento else EntregaServicio.objects.filter(persona__tipo_persona='APRENDIZ').count()
     )
+    # Certificados por proyecto (1 por proyecto), solo entregados.
     total_certificados = (
-        Certificado.objects.filter(evento=evento).count()
-        if evento else Certificado.objects.count()
+        CertificadoProyecto.objects.filter(evento=evento, estado='ENTREGADO').count()
+        if evento else CertificadoProyecto.objects.filter(estado='ENTREGADO').count()
     )
     total_proyectos = (
         Proyecto.objects.filter(evento=evento).count()
@@ -198,8 +200,14 @@ def _construir_kpis(story, styles, evento):
         Aprendiz.objects.filter(proyecto__evento=evento).count()
         if evento else Aprendiz.objects.count()
     )
-    total_instituciones = InstitucionEducativa.objects.count()
-    total_programas = ProgramaTecnico.objects.count()
+    if evento:
+        inst_ids = Proyecto.objects.filter(evento=evento).values_list('institucion_id', flat=True)
+        prog_ids = Proyecto.objects.filter(evento=evento).values_list('programa_id', flat=True)
+        total_instituciones = InstitucionEducativa.objects.filter(id__in=inst_ids).count()
+        total_programas = ProgramaTecnico.objects.filter(id__in=prog_ids).count()
+    else:
+        total_instituciones = InstitucionEducativa.objects.count()
+        total_programas = ProgramaTecnico.objects.count()
     pct_asistencia = (
         f'{(total_asistentes / total_personas * 100):.1f}%'
         if total_personas > 0 else '0%'
