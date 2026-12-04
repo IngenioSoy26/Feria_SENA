@@ -11,7 +11,11 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image, PageBreak,
+    KeepTogether,
 )
+from reportlab.graphics.shapes import Drawing, String, Rect, Line, Group
+from reportlab.graphics.charts.barcharts import VerticalBarChart
+from reportlab.graphics.charts.textlabels import Label
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
@@ -21,9 +25,16 @@ SENA_VERDE = HexColor('#39A900')
 SENA_VERDE_OSCURO = HexColor('#2D7A00')
 SENA_AZUL = HexColor('#0067B1')
 SENA_NARANJA = HexColor('#F57C00')
+SENA_AMARILLO = HexColor('#F9A825')
+SENA_ROJO = HexColor('#C62828')
+SENA_MORADO = HexColor('#7B1FA2')
 SENA_GRIS = HexColor('#555555')
 SENA_GRIS_CLARO = HexColor('#F2F2F2')
 SENA_BG_LIGHT = HexColor('#EEF8E7')
+
+PALETA = ['#39A900', '#0067B1', '#F57C00', '#F9A825', '#C62828',
+          '#7B1FA2', '#00838F', '#5D4037', '#455A64', '#2E7D32',
+          '#1565C0', '#EF6C00', '#AD1457', '#00695C', '#6A1B9A']
 
 
 def _path_logo():
@@ -80,6 +91,10 @@ def _estilos():
         name='PiePagina', textColor=SENA_GRIS, fontName='Helvetica',
         fontSize=7, leading=9, alignment=1,
     ))
+    styles.add(ParagraphStyle(
+        name='AnexoTitulo', textColor=SENA_VERDE_OSCURO, fontName='Helvetica-Bold',
+        fontSize=10, leading=12, alignment=1, spaceAfter=2,
+    ))
     return styles
 
 
@@ -125,7 +140,6 @@ def _bloque_seccion(titulo, styles):
 
 def _construir_portada(story, styles, evento):
     """Portada del reporte."""
-    # Logo centrado
     logo_path = _path_logo()
     if logo_path:
         try:
@@ -252,15 +266,22 @@ def _construir_kpis(story, styles, evento):
 
 
 def _construir_por_institucion(story, styles, evento):
-    """Tabla de proyectos y aprendices por institución."""
-    from apps.instituciones.models import InstitucionEducativa
+    """Tabla de proyectos y aprendices por institución (solo participantes)."""
     from apps.proyectos.models import Proyecto, Aprendiz
 
     story.append(_bloque_seccion('DISTRIBUCIÓN POR INSTITUCIÓN EDUCATIVA', styles))
     story.append(Spacer(1, 3 * mm))
 
+    # Solo instituciones que tienen proyectos en el evento.
+    inst_ids = (
+        Proyecto.objects.filter(evento=evento).values_list('institucion_id', flat=True).distinct()
+        if evento else Proyecto.objects.values_list('institucion_id', flat=True).distinct()
+    )
+    from apps.instituciones.models import InstitucionEducativa
+    qs_inst = InstitucionEducativa.objects.filter(id__in=list(inst_ids)).order_by('nombre')
+
     filas = []
-    for i, inst in enumerate(InstitucionEducativa.objects.all().order_by('nombre'), 1):
+    for i, inst in enumerate(qs_inst, 1):
         n_proy = Proyecto.objects.filter(institucion=inst, evento=evento).count() if evento else 0
         n_apr = (
             Aprendiz.objects.filter(proyecto__institucion=inst, proyecto__evento=evento).count()
@@ -275,19 +296,74 @@ def _construir_por_institucion(story, styles, evento):
         styles=styles,
     )
     story.append(tabla)
+
+
+def _construir_grafico_instituciones(story, styles, evento):
+    """Gráfico de barras: proyectos por institución (solo participantes)."""
+    from apps.proyectos.models import Proyecto
+
+    inst_ids = (
+        Proyecto.objects.filter(evento=evento).values_list('institucion_id', flat=True).distinct()
+        if evento else Proyecto.objects.values_list('institucion_id', flat=True).distinct()
+    )
+    from apps.instituciones.models import InstitucionEducativa
+    qs_inst = InstitucionEducativa.objects.filter(id__in=list(inst_ids)).order_by('nombre')
+
+    labels = []
+    data = []
+    for inst in qs_inst:
+        n = Proyecto.objects.filter(institucion=inst, evento=evento).count() if evento else 0
+        if n > 0:
+            labels.append((inst.nombre or '')[:18])
+            data.append(n)
+
+    if not data:
+        return
+
+    d = Drawing(277 * mm, 100 * mm)
+    bc = VerticalBarChart()
+    bc.x = 50
+    bc.y = 30
+    bc.height = 80 * mm
+    bc.width = 220 * mm
+    bc.data = [data]
+    bc.categoryAxis.categoryNames = labels
+    bc.categoryAxis.labels.angle = 45
+    bc.categoryAxis.labels.dy = -2
+    bc.categoryAxis.labels.fontSize = 7
+    bc.categoryAxis.labels.boxAnchor = 'n'
+    bc.valueAxis.valueMin = 0
+    bc.valueAxis.valueMax = max(data) + 1
+    bc.valueAxis.valueStep = 1
+    bc.valueAxis.labels.fontSize = 8
+    bc.bars[0].fillColor = SENA_VERDE
+    bc.bars.strokeColor = SENA_VERDE_OSCURO
+    bc.barWidth = 6
+    d.add(bc)
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph('Gráfico: Proyectos por Institución Educativa', styles['SeccionH3']))
+    story.append(d)
     story.append(PageBreak())
 
 
 def _construir_por_programa(story, styles, evento):
-    """Tabla de proyectos y aprendices por programa técnico."""
+    """Tabla de proyectos y aprendices por programa técnico (solo participantes)."""
     from apps.programas.models import ProgramaTecnico
     from apps.proyectos.models import Proyecto, Aprendiz
 
     story.append(_bloque_seccion('DISTRIBUCIÓN POR PROGRAMA TÉCNICO', styles))
     story.append(Spacer(1, 3 * mm))
 
+    # Solo programas que tienen proyectos en el evento.
+    prog_ids = (
+        Proyecto.objects.filter(evento=evento).values_list('programa_id', flat=True).distinct()
+        if evento else Proyecto.objects.values_list('programa_id', flat=True).distinct()
+    )
+    qs_prog = ProgramaTecnico.objects.filter(id__in=list(prog_ids)).order_by('nombre')
+
     filas = []
-    for i, prog in enumerate(ProgramaTecnico.objects.all().order_by('nombre'), 1):
+    for i, prog in enumerate(qs_prog, 1):
         n_proy = Proyecto.objects.filter(programa=prog, evento=evento).count() if evento else 0
         n_apr = (
             Aprendiz.objects.filter(proyecto__programa=prog, proyecto__evento=evento).count()
@@ -302,6 +378,54 @@ def _construir_por_programa(story, styles, evento):
         styles=styles,
     )
     story.append(tabla)
+
+
+def _construir_grafico_programas(story, styles, evento):
+    """Gráfico de barras: proyectos por programa técnico (solo participantes)."""
+    from apps.proyectos.models import Proyecto
+    from apps.programas.models import ProgramaTecnico
+
+    prog_ids = (
+        Proyecto.objects.filter(evento=evento).values_list('programa_id', flat=True).distinct()
+        if evento else Proyecto.objects.values_list('programa_id', flat=True).distinct()
+    )
+    qs_prog = ProgramaTecnico.objects.filter(id__in=list(prog_ids)).order_by('nombre')
+
+    labels = []
+    data = []
+    for prog in qs_prog:
+        n = Proyecto.objects.filter(programa=prog, evento=evento).count() if evento else 0
+        if n > 0:
+            labels.append((prog.nombre or '')[:20])
+            data.append(n)
+
+    if not data:
+        return
+
+    d = Drawing(277 * mm, 100 * mm)
+    bc = VerticalBarChart()
+    bc.x = 50
+    bc.y = 30
+    bc.height = 80 * mm
+    bc.width = 220 * mm
+    bc.data = [data]
+    bc.categoryAxis.categoryNames = labels
+    bc.categoryAxis.labels.angle = 45
+    bc.categoryAxis.labels.dy = -2
+    bc.categoryAxis.labels.fontSize = 7
+    bc.categoryAxis.labels.boxAnchor = 'n'
+    bc.valueAxis.valueMin = 0
+    bc.valueAxis.valueMax = max(data) + 1
+    bc.valueAxis.valueStep = 1
+    bc.valueAxis.labels.fontSize = 8
+    bc.bars[0].fillColor = SENA_AZUL
+    bc.bars.strokeColor = SENA_AZUL
+    bc.barWidth = 6
+    d.add(bc)
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph('Gráfico: Proyectos por Programa Técnico', styles['SeccionH3']))
+    story.append(d)
     story.append(PageBreak())
 
 
@@ -344,40 +468,73 @@ def _construir_proyectos(story, styles, evento):
     story.append(PageBreak())
 
 
-def _construir_top10(story, styles, evento):
-    """Top 10 proyectos por número de aprendices."""
-    from django.db.models import Count
-    from apps.proyectos.models import Proyecto
+def _construir_anexos(story, styles, evento):
+    """Sección de anexos fotográficos con marcos para pegar fotos.
 
-    story.append(_bloque_seccion('TOP 10 PROYECTOS POR PARTICIPACIÓN', styles))
+    Cada marco es un recuadro (área de foto) + línea para descripción.
+    Se generan 2 columnas x 2 filas por página, en 3 páginas = 12 espacios.
+    """
+    story.append(_bloque_seccion('ANEXOS FOTOGRÁFICOS', styles))
     story.append(Spacer(1, 3 * mm))
+    story.append(Paragraph(
+        'Espacio para la integración de evidencias fotográficas del evento. '
+        'Pegar imágenes en los recuadros y registrar su descripción.',
+        styles['Celda'],
+    ))
+    story.append(Spacer(1, 4 * mm))
 
-    qs = Proyecto.objects.filter(evento=evento) if evento else Proyecto.objects.all()
-    qs = qs.annotate(n_aprendices=Count('aprendices')).order_by('-n_aprendices', 'codigo')[:10]
+    ancho_marco = 130 * mm
+    alto_foto = 60 * mm
+    alto_desc = 8 * mm
+    num_paginas_anexo = 3
 
-    filas = []
-    for i, p in enumerate(qs, 1):
-        filas.append([
-            i,
-            p.codigo or '',
-            p.nombre or '',
-            p.institucion.nombre if p.institucion_id else '',
-            p.programa.nombre if p.programa_id else '',
-            p.n_aprendices,
-        ])
+    foto_idx = 1
+    for _ in range(num_paginas_anexo):
+        # Una sola tabla grande de 2 columnas x 2 filas (cada celda = marco).
+        celdas = []
+        for _ in range(2):
+            fila = []
+            for _ in range(2):
+                # Marco = tabla interna: título, foto, descripción.
+                interno = Table(
+                    [[Paragraph(f'Foto {foto_idx}', styles['AnexoTitulo'])],
+                     [''],
+                     ['']],
+                    colWidths=[ancho_marco],
+                    rowHeights=[8 * mm, alto_foto, alto_desc],
+                )
+                interno.setStyle(TableStyle([
+                    ('BOX', (0, 1), (0, 1), 1, SENA_GRIS),
+                    ('BACKGROUND', (0, 1), (0, 1), HexColor('#FAFAFA')),
+                    ('LINEBELOW', (0, 2), (0, 2), 0.5, SENA_GRIS),
+                    ('ALIGN', (0, 0), (0, 0), 'CENTER'),
+                    ('VALIGN', (0, 1), (0, 1), 'MIDDLE'),
+                    ('TOPPADDING', (0, 0), (-1, -1), 1),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+                ]))
+                fila.append(interno)
+                foto_idx += 1
+            celdas.append(fila)
 
-    tabla = _tabla_basica(
-        ['#', 'Código', 'Proyecto', 'Institución', 'Programa', '# Aprendices'],
-        filas,
-        col_widths=[10 * mm, 30 * mm, 90 * mm, 60 * mm, 50 * mm, 30 * mm],
-        styles=styles,
-    )
-    story.append(tabla)
+        pagina = Table(
+            celdas,
+            colWidths=[ancho_marco, ancho_marco],
+            rowHeights=[alto_foto + alto_desc + 12 * mm, alto_foto + alto_desc + 12 * mm],
+        )
+        pagina.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 4),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+            ('TOPPADDING', (0, 0), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ]))
+        story.append(pagina)
+        story.append(PageBreak())
 
 
 def _evento_activo():
     from apps.eventos.models import Evento
-    return Evento.objects.filter(activo=True, estado='ACTIVO').order_by('-fecha_inicio').first()
+    return Evento.objects.filter(activo=True).order_by('-fecha_inicio').first()
 
 
 def _pie_pagina(canvas, doc):
@@ -396,7 +553,8 @@ def _pie_pagina(canvas, doc):
 def reporte_general_pdf(evento=None):
     """Genera el Reporte General Ejecutivo en PDF (formato ejecutivo listo para impresión).
 
-    Contenido: Portada · KPIs · Por Institución · Por Programa · Proyectos · Top 10.
+    Contenido: Portada · KPIs · Por Institución (tabla + gráfico) ·
+    Por Programa (tabla + gráfico) · Proyectos · Anexos fotográficos.
     """
     if evento is None:
         evento = _evento_activo()
@@ -407,9 +565,11 @@ def reporte_general_pdf(evento=None):
     _construir_portada(story, styles, evento)
     _construir_kpis(story, styles, evento)
     _construir_por_institucion(story, styles, evento)
+    _construir_grafico_instituciones(story, styles, evento)
     _construir_por_programa(story, styles, evento)
+    _construir_grafico_programas(story, styles, evento)
     _construir_proyectos(story, styles, evento)
-    _construir_top10(story, styles, evento)
+    _construir_anexos(story, styles, evento)
 
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
